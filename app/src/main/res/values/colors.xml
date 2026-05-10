@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ie_orange">#FF883E</color>
+    <color name="ie_white">#FFFFFF</color>
+    <color name="ie_green">#169B62</color>
+    <color name="ie_orange_soft">#FFD8B8</color>
+    <color name="ie_green_soft">#C7E9D9</color>
+    <color name="ink">#1A1A1A</color>
+</resources>

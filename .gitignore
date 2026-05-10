@@ -1,0 +1,26 @@
+# Gradle / build outputs
+build/
+.gradle/
+*.iml
+.idea/
+local.properties
+
+# Android
+app/release/
+captures/
+.cxx/
+
+# Native + cache
+.cache/
+.kotlin/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+*.swp
+*~
+
+# Output APKs at the project root (occasional)
+/*.apk
