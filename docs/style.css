@@ -392,3 +392,66 @@ tr.active {
   opacity: 0.6;
   cursor: default;
 }
+#lead {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 20px 22px;
+  background: white;
+  margin: 16px 0;
+}
+#lead h2 {
+  font-size: 29px;
+}
+#lead p,
+.sheetTools {
+  font-size: 14px;
+}
+#timing {
+  margin-top: 4px;
+}
+#lead p:not(#timing) {
+  color: #52695e;
+  margin-top: 10px;
+}
+#lead p:empty {
+  display: none;
+}
+#transcribe,
+#listen {
+  background: var(--ink);
+  color: white;
+}
+.sheetTools {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+#staff {
+  overflow-x: auto;
+  color: #11362d;
+  border-block: 1px solid var(--line);
+  padding-block: 12px;
+}
+#staff > div {
+  min-width: 590px;
+}
+#lead button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (max-width: 600px) {
+  #lead {
+    padding: 16px;
+  }
+  #lead .row {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  #lead button,
+  #lead select {
+    padding: 8px;
+    font-size: 13px;
+  }
+}

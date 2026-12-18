@@ -190,7 +190,7 @@ export function classify(result, model, candidates = model.labels) {
   return {
     guess: best.name,
     alternative: next.name,
-    weak: share < 0.65 || features[1] < 0.15,
+    weak: share < 0.65 || (!result.relativeTiming && features[1] < 0.15),
   };
 }
 

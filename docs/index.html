@@ -54,6 +54,7 @@
                 <th>BPM</th>
                 <th>Est. bars</th>
                 <th>Reference bars</th>
+                <th>Note timing</th>
                 <th id="mertHeading" hidden>MERT + rhythm</th>
               </tr>
             </thead>
@@ -112,6 +113,63 @@
         </div>
       </section>
       <p id="notice"></p>
+      <section id="lead" hidden>
+        <div class="row">
+          <div>
+            <h2>Lead melody</h2>
+            <p id="timing"></p>
+          </div>
+          <button id="transcribe">Extract score</button>
+        </div>
+        <p id="scoreStatus" role="status"></p>
+        <div id="sheet" hidden>
+          <div class="sheetTools">
+            <button id="backPage" aria-label="Previous eight measures">
+              ‹
+            </button>
+            <strong id="pageInfo"></strong>
+            <button id="forwardPage" aria-label="Next eight measures">›</button>
+            <button id="fromCursor">Go to playhead</button>
+            <label
+              >Metre
+              <select id="scoreMeter">
+                <option value="">Auto</option>
+                <option>2/4</option>
+                <option>4/4</option>
+                <option>6/8</option>
+                <option>12/8</option>
+                <option>7/8</option>
+              </select></label
+            >
+            <label
+              >Key signature
+              <select id="scoreKey">
+                <option>C</option>
+                <option>G</option>
+                <option>D</option>
+                <option>A</option>
+                <option>E</option>
+                <option>F</option>
+                <option>Bb</option>
+                <option>Eb</option>
+              </select></label
+            >
+          </div>
+          <div id="staff" aria-label="Estimated melody notation"></div>
+          <div class="sheetTools">
+            <button id="listen">▶ Hear melody</button>
+            <button id="original">▶ Hear recording</button>
+            <button id="abcFile">ABC ↓</button>
+            <button id="midiFile">MIDI ↓</button>
+            <button id="noteFile">Notes CSV ↓</button>
+          </div>
+          <p>
+            Automatic draft. The staff and ABC simplify ornaments to eighth
+            notes inside the estimated bar grid. Melody playback, MIDI and CSV
+            retain the detected timing. Downloads cover the whole track.
+          </p>
+        </div>
+      </section>
       <section id="compare" hidden>
         <div>
           <strong>Second opinion · MERT</strong>
@@ -182,6 +240,15 @@
           >. It always picks one of the five rhythms, even for other styles. Its
           guess is separate from tempo and bar counting. Runs with
           <a href="mert/ORT-LICENSE.txt">ONNX Runtime Web</a>.
+        </p>
+        <p>
+          Lead melody extraction follows one prominent pitch through the
+          recording. It can switch instruments, jump octaves or miss repeated
+          notes. The note-timing estimate uses spacing and attack strength in
+          the first minute relative to the measured pulse, before rounding notes
+          for display. It never looks up tune names or scores. A question mark
+          flags an uncertain estimate. For slides, two dance-grid bars form one
+          12/8 measure. Notation by <a href="abcjs-LICENSE.txt">abcjs</a>.
         </p>
         <p>ZIP support by <a href="fflate-LICENSE.txt">fflate</a>.</p>
       </details>

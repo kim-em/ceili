@@ -51,8 +51,11 @@ function save(name, rows) {
         .join(","),
     )
     .join("\r\n");
+  download(name, csv, "text/csv");
+}
+function download(name, data, type) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.href = URL.createObjectURL(new Blob([data], { type }));
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -103,6 +106,11 @@ function update() {
 function frame() {
   if (!playing) return;
   position = audio.currentTime;
+  if (playingPage && position >= playingPage.end) {
+    stop();
+    seek(position);
+    return;
+  }
   if (loop && position >= loop.end) seek(loop.start);
   if (position >= current.duration || audio.ended) {
     stop();
@@ -113,12 +121,15 @@ function frame() {
   animation = requestAnimationFrame(frame);
 }
 function stop() {
+  playingPage = null;
+  $("original").textContent = "▶ Hear recording";
   cancelAnimationFrame(animation);
   playing = false;
   audio.pause();
   $("play").textContent = "▶ Play";
 }
 $("play").onclick = async () => {
+  stopSynth();
   if (playing) return stop();
   audio.playbackRate = rate();
   try {
@@ -148,6 +159,8 @@ $("loop").onclick = () => {
   seek(loop.start);
 };
 function move(t) {
+  if (playingPage) stop();
+  stopSynth();
   unloop();
   seek(t);
 }
@@ -171,6 +184,7 @@ $("barsCSV").onclick = () =>
   ]);
 
 function show(track) {
+  resetScore();
   current = track;
   renderOpinion();
   stop();
@@ -185,6 +199,11 @@ function show(track) {
       ? "Matt Cunningham   /   Volume " + track.ref.volume
       : "Audio estimate";
   $("title").textContent = track.name;
+  $("lead").hidden = false;
+  $("timing").textContent = track.timingType
+    ? "Rhythm from note timing · " + track.timingType
+    : "Single-line transcription";
+
   $("stats").replaceChildren();
   const stats = [
     ["Rhythm", track.type],
@@ -278,8 +297,9 @@ async function load(name) {
   if (!response.ok) throw Error("Could not load " + name);
   return response.json();
 }
+let timingModel;
 const models = Promise.all([load("catalog"), load("model")]);
-async function analyse(file) {
+async function analyse(file, score = false) {
   const decoder = new OfflineAudioContext(1, 1, 8000);
   const buffer = await decoder.decodeAudioData(await file.arrayBuffer());
   const mono = new Float32Array(buffer.length);
@@ -293,8 +313,22 @@ async function analyse(file) {
     worker.onmessage = (e) =>
       e.data.error ? reject(Error(e.data.error)) : resolve(e.data);
     worker.onerror = () => reject(Error("Analysis worker failed"));
-    worker.postMessage(mono, [mono.buffer]);
+    worker.postMessage(score ? { score: mono } : mono, [mono.buffer]);
   }).finally(() => worker.terminate());
+  if (score) return result;
+  let timingType = "";
+  if (result.timing) {
+    try {
+      timingModel ??= load("phrasing");
+      const t = classify(
+        { features: result.timing, relativeTiming: true },
+        await timingModel,
+      );
+      timingType = t.guess + (t.weak ? " ?" : "");
+    } catch {
+      timingModel = null;
+    }
+  }
   const [catalog, model] = await models;
   const ref = identify(result, catalog);
   const prediction = classify(result, model);
@@ -374,6 +408,7 @@ async function analyse(file) {
   }
   return {
     ...result,
+    timingType,
     file,
     name: file.name,
     guess,
@@ -407,6 +442,7 @@ function add(track) {
     track.bpm,
     track.count,
     track.reference,
+    track.timingType,
   ])
     row.insertCell().textContent = value || "—";
   track.mertCell = row.insertCell();
@@ -429,6 +465,7 @@ $("csv").onclick = () =>
       "Alternative rhythm",
       "Section rhythms",
       "MERT + rhythm",
+      "Rhythm from note timing",
     ],
     ...tracks.map((t) => [
       t.name,
@@ -444,6 +481,7 @@ $("csv").onclick = () =>
       t.alternative,
       t.parts?.length ? t.sections.map((s) => s[7] || s[4]).join(" → ") : "",
       t.mert,
+      t.timingType,
     ]),
   ]);
 const supported = (name) =>
@@ -485,6 +523,8 @@ async function run(files) {
   stopComparison();
   $("mertHeading").hidden = true;
   $("compare").hidden = true;
+  resetScore();
+  $("lead").hidden = true;
   busy = true;
   $("demo").disabled = true;
   $("files").disabled = true;
@@ -612,4 +652,183 @@ async function compare(list) {
 $("mertOne").onclick = () => compare([current]);
 $("mertAll").onclick = () => compare(tracks);
 $("mertStop").onclick = stopComparison;
+
+import { abcText, scoreBars, keyFor, midi } from "./notation.mjs";
+let renderer,
+  scoreJob = 0,
+  line,
+  measures,
+  page = 0,
+  playingPage,
+  preview,
+  context;
+function stopSynth() {
+  if (preview) preview.disconnect();
+  preview = null;
+  $("listen").textContent = "▶ Hear melody";
+}
+function resetScore() {
+  scoreJob++;
+  stopSynth();
+  if (playingPage) stop();
+  $("sheet").hidden = true;
+  $("transcribe").disabled = false;
+  $("transcribe").textContent = "Extract score";
+  $("scoreStatus").textContent = "";
+  $("staff").replaceChildren();
+  line = measures = null;
+  page = 0;
+}
+function pageBars() {
+  return measures.slice(page * 8, page * 8 + 8);
+}
+function showPage(n) {
+  stopSynth();
+  if (playingPage) stop();
+  page = Math.min(Math.max(0, n), Math.ceil(measures.length / 8) - 1);
+  const bars = pageBars();
+  $("pageInfo").textContent =
+    "Measures " +
+    (page * 8 + 1) +
+    "–" +
+    (page * 8 + bars.length) +
+    " · " +
+    time(bars[0].start);
+  $("backPage").disabled = page === 0;
+  $("forwardPage").disabled = page * 8 + 8 >= measures.length;
+  const narrow = $("staff").clientWidth < 560;
+  const abc = abcText(bars, $("scoreKey").value, "", narrow ? 2 : 4);
+  window.ABCJS.renderAbc("staff", abc, {
+    responsive: "resize",
+    staffwidth: narrow ? 440 : 820,
+    paddingtop: 6,
+    paddingbottom: 6,
+    add_classes: true,
+  });
+}
+function atTime(t) {
+  return Math.floor(
+    Math.max(
+      0,
+      measures.findLastIndex((b) => b.start <= t),
+    ) / 8,
+  );
+}
+function updateScore(t) {
+  measures = scoreBars(
+    line,
+    current.bars,
+    $("scoreMeter").value,
+    $("scoreKey").value,
+  );
+  showPage(atTime(t));
+}
+$("transcribe").onclick = async () => {
+  if (line) {
+    resetScore();
+    return;
+  }
+  const id = ++scoreJob;
+  $("transcribe").disabled = true;
+  $("scoreStatus").textContent = "Tracing the melody locally…";
+  try {
+    renderer ??= import("./abcjs.js");
+    const [notes] = await Promise.all([analyse(current.file, true), renderer]);
+    if (id !== scoreJob) return;
+    if (!notes.length) throw Error("No notes detected");
+    line = notes;
+    $("scoreKey").value = keyFor(line);
+    $("scoreMeter").value = "";
+    $("sheet").hidden = false;
+    $("scoreStatus").textContent =
+      notes.length + " estimated notes · " + time(current.duration);
+    $("transcribe").textContent = "Close score";
+    updateScore(position);
+  } catch (err) {
+    if (id !== scoreJob) return;
+    resetScore();
+    $("scoreStatus").textContent = "Could not extract a score. " + err.message;
+  }
+  if (id === scoreJob) $("transcribe").disabled = false;
+};
+$("scoreKey").onchange = $("scoreMeter").onchange = () =>
+  updateScore(pageBars()[0].start);
+$("backPage").onclick = () => showPage(page - 1);
+$("forwardPage").onclick = () => showPage(page + 1);
+$("fromCursor").onclick = () => showPage(atTime(position));
+$("abcFile").onclick = () =>
+  download(
+    current.name + ".abc",
+    abcText(measures, $("scoreKey").value, current.name),
+    "text/plain",
+  );
+$("midiFile").onclick = () =>
+  download(current.name + ".mid", midi(line), "audio/midi");
+$("noteFile").onclick = () =>
+  save(current.name + "-notes.csv", [
+    ["Start (s)", "Duration (s)", "MIDI note", "Attack"],
+    ...line.map(([t, d, p, a]) => [
+      t.toFixed(3),
+      d.toFixed(3),
+      p,
+      a.toFixed(4),
+    ]),
+  ]);
+$("original").onclick = async () => {
+  if (playingPage) {
+    stop();
+    return;
+  }
+  const bars = pageBars();
+  stop();
+  move(bars[0].start);
+  playingPage = bars.at(-1);
+  $("original").textContent = "■ Stop recording";
+  await $("play").onclick();
+  if (!playing) stop();
+};
+$("listen").onclick = async () => {
+  if (preview) {
+    stopSynth();
+    return;
+  }
+  stop();
+  context ??= new AudioContext();
+  const gain = context.createGain();
+  gain.gain.value = 0.11;
+  preview = gain;
+  gain.connect(context.destination);
+  $("listen").textContent = "■ Stop melody";
+  await context.resume();
+  if (preview !== gain) return;
+  const bars = pageBars(),
+    left = bars[0].start,
+    right = bars.at(-1).end;
+  const base = context.currentTime + 0.03,
+    speed = rate();
+  for (const [t, d, p, accent] of line) {
+    if (t >= right || t + d <= left) continue;
+    const start = base + Math.max(0, t - left) / speed;
+    const end = base + (Math.min(right, t + d) - left) / speed;
+    const tone = context.createOscillator(),
+      env = context.createGain();
+    tone.type = "triangle";
+    tone.frequency.value = 440 * 2 ** ((p - 69) / 12);
+    env.gain.setValueAtTime(0, start);
+    env.gain.linearRampToValueAtTime(
+      0.55 + Math.min(0.45, accent),
+      Math.min(end, start + 0.01),
+    );
+    env.gain.linearRampToValueAtTime(0, end + 0.008);
+    tone.connect(env).connect(gain);
+    tone.start(start);
+    tone.stop(end + 0.01);
+  }
+  setTimeout(
+    () => {
+      if (preview === gain) stopSynth();
+    },
+    (1000 * (right - left)) / speed + 100,
+  );
+};
 showDemo();
