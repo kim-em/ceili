@@ -1,3 +1,4 @@
+import { spectralFlux } from "./rhythm.mjs";
 // Mono 8 kHz input. Measure energy changes in four octave-like bands every 10 ms.
 const fps = 100;
 function envelope(samples) {
@@ -44,7 +45,7 @@ function periodicity(signal) {
   }
   const at = (lag) => {
     const i = Math.floor(lag);
-    return (ac[i] + (ac[i + 1] - ac[i]) * (lag - i)) / ac[0];
+    return (ac[i] + (ac[i + 1] - ac[i]) * (lag - i)) / (ac[0] || 1);
   };
   let best = -Infinity,
     period = 50;
@@ -59,7 +60,7 @@ function periodicity(signal) {
   }
   const features = [period, best];
   for (let i = 1; i <= 48; i++) features.push(at((period * i) / 12));
-  return { period, features };
+  return { period, features, at };
 }
 
 // Compare a short loudness contour independently of gain, filename and tags.
@@ -86,6 +87,9 @@ export function measure(samples) {
   const start = level.findIndex((x) => x > peak * 0.09);
   const end = level.findLastIndex((x) => x > peak * 0.09);
   const { period, features } = periodicity(onset);
+  const flux = spectralFlux(samples);
+  const spectral = periodicity(flux);
+  features.push(subdivision(spectral.features));
   const waveform = Array.from({ length: 600 }, (_, i) => {
     const index = Math.floor((i * level.length) / 600);
     return (
@@ -103,6 +107,7 @@ export function measure(samples) {
     waveform,
     print: fingerprint(level),
   };
+  result.parts = detectChanges(flux, level, start, end);
   result.boundaries = align(result, onset);
   return result;
 }
@@ -125,18 +130,164 @@ export function identify(result, catalog) {
   return match;
 }
 
-export function classify(result, forest) {
-  const votes = forest.labels.map(() => 0);
-  for (let node of forest.trees) {
-    while (Array.isArray(node))
-      node = node[result.features[node[0]] <= node[1] ? 2 : 3];
-    votes[node]++;
+// Compare energy at thirds of a pulse with halves and quarters over four beats.
+function subdivision(features) {
+  function strength(n) {
+    let sum = 0;
+    for (let i = 0; i < 4; i++) sum += features[1 + n + i * 12];
+    return sum / 4;
   }
-  const winner = Math.max(...votes);
+  const triple = (strength(4) + strength(8)) / 2;
+  const even = (strength(3) + strength(6) + strength(9)) / 3;
+  return (triple - even) / (0.05 + Math.abs(strength(12)));
+}
+
+export function classify(result, model) {
+  const scores = model.weights.map((weights, i) =>
+    weights.reduce(
+      (total, w, j) => total + w * result.features[j],
+      model.bias[i],
+    ),
+  );
+  const top = Math.max(...scores);
+  const share = 1 / scores.reduce((sum, s) => sum + Math.exp(s - top), 0);
   return {
-    guess: forest.labels[votes.indexOf(winner)],
-    weak: winner < forest.trees.length * 0.6 || result.features[1] < 0.15,
+    guess: model.labels[scores.indexOf(top)],
+    weak: share < 0.65 || result.features[1] < 0.15,
   };
+}
+
+// A repeating seven-unit pattern needs both a strong bar and internal
+// accents. Reject ordinary duple pulses with a coincidental long peak.
+function seven(at) {
+  let best = 0,
+    bar = 0;
+  for (let lag = 80; lag <= 190; lag++) {
+    const unit = lag / 7;
+    const accents = [2, 3, 4, 5].map((n) => at(n * unit));
+    if (at(unit) > 0.72 * at(lag) || at(lag) < 0.85 * Math.max(...accents))
+      continue;
+    const score =
+      at(lag) +
+      at(lag * 2) * 0.5 +
+      Math.min(...accents) -
+      Math.max(at(lag / 2), at(lag / 3), at(lag / 4));
+    if (score > best && at(lag) > 0.17 && Math.min(...accents) > 0.07) {
+      best = score;
+      bar = lag;
+    }
+  }
+  return best > 0.36 ? bar : 0;
+}
+function detectChanges(flux, level, start, end) {
+  const windows = [];
+  for (let i = start; i + 800 <= end; i += 400) {
+    const { period, at, features } = periodicity(flux.subarray(i, i + 1000));
+    const odd = seven(at);
+    windows.push({
+      time: i + 500,
+      odd,
+      period: odd || period,
+      contrast: subdivision(features),
+    });
+  }
+  // Require sustained evidence before switching to a mixed-metre grid.
+  const persistent = (test) =>
+    windows.some((w, i) => i >= 2 && windows.slice(i - 2, i + 1).every(test));
+  const mixed = persistent((w) => w.odd);
+  const changes =
+    persistent((w) => w.contrast > 0.17) &&
+    persistent((w) => w.contrast < -0.2);
+  if (!mixed && !changes) return [];
+  let runs = [];
+  for (const w of windows) {
+    const meter = w.odd
+      ? "7/8"
+      : mixed
+        ? "4/4"
+        : w.contrast > 0
+          ? "6/8"
+          : "4/4";
+    const last = runs.at(-1);
+    if (
+      !last ||
+      last.meter !== meter ||
+      Math.abs(w.period / last.period - 1) > 0.2
+    )
+      runs.push({ meter, period: w.period, windows: [] });
+    runs.at(-1).windows.push(w);
+  }
+  runs = runs.filter((r) => r.windows.length >= 3);
+  if (!runs.length || (!mixed && new Set(runs.map((r) => r.meter)).size < 2))
+    return [];
+  // A switch between competing pulse multiples can masquerade as a
+  // change of metre. Require compatible pulse speeds for dance sets.
+  if (!mixed) {
+    const tempos = runs.map((r) => r.period);
+    if (Math.max(...tempos) > Math.min(...tempos) * 1.2) return [];
+  }
+  const parts = [];
+  let left = start;
+  // Skip an isolated opening flourish followed by a pause.
+  if (mixed) {
+    const gate = level.reduce((a, b) => Math.max(a, b), 0) * 0.055;
+    let quiet = 0;
+    for (let j = start; j < Math.min(start + 800, end); j++) {
+      if (level[j] < gate) quiet++;
+      else {
+        if (quiet >= 20) {
+          left = j;
+          break;
+        }
+        quiet = 0;
+      }
+    }
+  }
+  for (const [i, r] of runs.entries()) {
+    const next = runs[i + 1];
+    let right = next ? (next.windows[0].time + r.windows.at(-1).time) / 2 : end;
+    if (next && mixed) {
+      // Locate the handover using the change in periodicity on either
+      // side of each candidate, then snap to a nearby attack.
+      const before = r.windows.at(-1).period;
+      const after = next.windows[0].period;
+      const middle = right;
+      let best = -Infinity;
+      for (let j = middle - 600; j <= middle + 600; j += 10) {
+        const pre = periodicity(flux.subarray(Math.max(0, j - 600), j)).at;
+        const post = periodicity(flux.subarray(j, j + 600)).at;
+        const score =
+          pre(before) -
+          pre(after) +
+          post(after) -
+          post(before) -
+          Math.abs(j - middle) * 0.00015;
+        if (score > best) {
+          best = score;
+          right = j;
+        }
+      }
+      const center = right;
+      for (let j = center - 25; j <= center + 25; j++)
+        if (flux[j] > flux[right]) right = j;
+    }
+    const periods = r.windows.map((w) => w.period).sort((a, b) => a - b);
+    let pulse = periods[Math.floor(periods.length / 2)];
+    if (mixed && r.meter === "4/4" && pulse < 40) pulse *= 2;
+    const odd = r.meter === "7/8";
+    const beats = odd ? 1 : mixed ? 4 : 2;
+    if (right <= left) return [];
+    const count = Math.max(1, Math.round((right - left) / (beats * pulse)));
+    parts.push({
+      meter: r.meter,
+      start: left / fps,
+      end: right / fps,
+      count,
+      tempo: Math.round(6000 / pulse) + (odd ? " bars/min" : " BPM"),
+    });
+    left = right;
+  }
+  return parts;
 }
 
 export function estimate(result) {

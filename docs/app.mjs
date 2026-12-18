@@ -1,131 +1,41 @@
 import { identify, classify, estimate } from "./analysis.mjs";
 const $ = (id) => document.getElementById(id);
 const audio = new Audio();
-const worker = new Worker("./worker.mjs", { type: "module" });
 const tracks = [];
 let animation,
   current,
   position = 0,
   playing = false,
   loop,
-  clock,
-  lastBeat,
-  synth,
   selected = 0;
 const colors = ["#f8cc73", "#86c6b4", "#f6ab83", "#bbbded", "#a5d8a4"];
 const time = (t) =>
   Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 const rate = () => parseFloat($("speed").value);
-const demoSections = [
-  [
-    "A",
-    5.09,
-    81.93,
-    64,
-    "7/8",
-    "50 bars/min",
-    "Listen for seven eighths grouped 3 + 2 + 2. The 32-bar tune repeats, alternating D and A centres.",
-    [16, 16, 16, 16],
-  ],
-  [
-    "B",
-    82.67,
-    190.66,
-    54,
-    "4/4",
-    "120 BPM",
-    "Two pickup bars lead into three 16-bar phrases and a four-bar wind-down.",
-    [2, 16, 16, 16, 4],
-  ],
-  [
-    "C",
-    192.24,
-    241.42,
-    16,
-    "4/4",
-    "≈78 BPM",
-    "The pace relaxes. Listen for the same eight bars twice.",
-    [8, 8],
-  ],
-  [
-    "D",
-    241.44,
-    270.6,
-    12,
-    "4/4",
-    "84–121 BPM",
-    "Eight bars over a D drone accelerate into four moving bars and a stop.",
-    [8, 4],
-  ],
-  [
-    "B′",
-    270.65,
-    307.6,
-    19,
-    "4/4",
-    "120 BPM",
-    "The earlier pulse returns. Listen for the break in bar 13 and the short final bar.",
-    [8, 8, 3],
-  ],
-];
 function grid(sections) {
   const bars = [];
-  for (const [
-    name,
-    start,
-    end,
-    count,
-    meter,
-    tempo,
-    note,
-    phrases,
-  ] of sections) {
-    const boundary = (i) => {
-      if (i === count) return end;
-      if (name === "B′") return start + 2 * i;
-      const x = i / count;
-      return (
-        start + (end - start) * (name === "D" ? x + 0.18 * x * (1 - x) : x)
-      );
-    };
-    let phrase = 0,
-      first = 0;
-    for (let i = 0; i < count; i++) {
-      if (i === first + (phrases?.[phrase] ?? 8)) {
-        first = i;
-        phrase++;
-      }
+  for (const [name, start, end, count, meter, tempo, note] of sections) {
+    for (let i = 0; i < count; i++)
       bars.push({
         name,
-        start: boundary(i),
-        end: boundary(i + 1),
         meter,
         tempo,
         note,
-        phrase: phrase + 1,
+        start: start + ((end - start) * i) / count,
+        end: start + ((end - start) * (i + 1)) / count,
+        phrase: Math.floor(i / 8) + 1,
         index: i + 1,
       });
-    }
   }
   return bars;
 }
-const demo = {
-  name: "Thunderberg",
-  type: "Mixed metre",
-  bpm: "Varies",
-  count: 165,
-  duration: 311.55,
-  demo: true,
-  sections: demoSections,
-  bars: grid(demoSections),
-};
 function save(name, rows) {
   const csv = rows
     .map((row) =>
       row
         .map((value) => {
           let s = String(value ?? "");
-          if (/^[=+@\-\t\r]/.test(s)) s = "'" + s;
+          if (typeof value === "string" && /^[=+@\-\t\r]/.test(s)) s = "'" + s;
           return '"' + s.replaceAll('"', '""') + '"';
         })
         .join(","),
@@ -156,9 +66,7 @@ function draw() {
 }
 function seek(t) {
   position = Math.max(0, Math.min(current.duration, t));
-  if (current.file) audio.currentTime = position;
-  clock = performance.now();
-  lastBeat = "";
+  audio.currentTime = position;
   update();
 }
 function update() {
@@ -179,38 +87,14 @@ function update() {
         : "Transition";
   $("notes").textContent = active
     ? [bar.meter, bar.tempo, bar.note].filter(Boolean).join(" · ")
-    : current.demo
-      ? "Follow the rhythm map or select a section on the waveform."
-      : "Outside the estimated grid";
-  if (playing && !current.file && active) {
-    const units = bar.meter === "7/8" ? 7 : 4;
-    const beat = Math.floor(
-      ((position - bar.start) / (bar.end - bar.start)) * units,
-    );
-    const key = i + "-" + beat;
-    if (lastBeat !== key) {
-      lastBeat = key;
-      const osc = synth.createOscillator(),
-        gain = synth.createGain();
-      osc.frequency.value =
-        beat === 0 ? 1100 : units === 7 && [3, 5].includes(beat) ? 850 : 520;
-      gain.gain.value = 0.12;
-      gain.gain.exponentialRampToValueAtTime(0.0001, synth.currentTime + 0.05);
-      osc.connect(gain).connect(synth.destination);
-      osc.start();
-      osc.stop(synth.currentTime + 0.06);
-    }
-  }
+    : "Outside the estimated grid";
   draw();
 }
-function frame(now) {
+function frame() {
   if (!playing) return;
-  position = current.file
-    ? audio.currentTime
-    : position + (Math.max(0, now - clock) / 1000) * rate();
-  clock = now;
+  position = audio.currentTime;
   if (loop && position >= loop.end) seek(loop.start);
-  if (position >= current.duration || (current.file && audio.ended)) {
+  if (position >= current.duration || audio.ended) {
     stop();
     seek(0);
     return;
@@ -222,26 +106,20 @@ function stop() {
   cancelAnimationFrame(animation);
   playing = false;
   audio.pause();
-  $("play").textContent = current?.file ? "▶ Play" : "▶ Hear rhythm";
+  $("play").textContent = "▶ Play";
 }
 $("play").onclick = async () => {
   if (playing) return stop();
-  if (current.file) {
-    audio.playbackRate = rate();
-    try {
-      await audio.play();
-    } catch {
-      $("notice").textContent = "This browser cannot play this file.";
-      return;
-    }
-  } else {
-    synth ??= new AudioContext();
-    await synth.resume();
-    if (position < 5) seek(5.09);
+  audio.playbackRate = rate();
+  try {
+    await audio.play();
+  } catch {
+    $("notice").textContent = "This browser cannot play this file.";
+    return;
   }
   playing = true;
   $("play").textContent = "Ⅱ Pause";
-  clock = performance.now();
+
   animation = requestAnimationFrame(frame);
 };
 $("speed").onchange = () => (audio.playbackRate = rate());
@@ -290,7 +168,7 @@ function show(track) {
   if (track.file) audio.src = URL.createObjectURL(track.file);
   $("card").hidden = false;
   $("artist").textContent = track.demo
-    ? "Austral   /   Thylacine   ·   Annotated demo"
+    ? "Austral   /   Thylacine   ·   Live analysis"
     : track.ref
       ? "Matt Cunningham   /   Volume " + track.ref.volume
       : "Audio estimate";
@@ -298,10 +176,11 @@ function show(track) {
   $("stats").replaceChildren();
   const stats = [
     ["Rhythm", track.type],
-    ["Tempo", track.bpm + (track.demo ? "" : " BPM")],
-    [track.demo ? "Bars" : "Est. bars", track.count],
+    ["Tempo", track.bpm + (typeof track.bpm === "number" ? " BPM" : "")],
+    ["Est. bars", track.count],
   ];
-  if (track.demo) stats.push(["Sections", 5]);
+  if (track.sections.length > 1)
+    stats.push(["Sections", track.sections.length]);
   if (track.reference) stats.push(["Reference bars", track.reference]);
   for (const [label, value] of stats) {
     const block = document.createElement("div");
@@ -323,44 +202,63 @@ function show(track) {
     s.style.marginLeft = ((start - end) / track.duration) * 100 + "%";
     s.style.background = colors[i % colors.length];
     s.textContent = name || count + " bars";
+    const firstBar = track.bars.find((bar) => bar.name === name);
+    if (name && firstBar && (finish - start) / track.duration > 0.14)
+      s.textContent = name + " · " + firstBar.meter;
     $("sections").append(s);
     end = finish;
   }
   $("duration").textContent = time(track.duration);
   $("seek").max = track.duration;
   $("support").hidden = !track.demo;
-  $("bandcamp").replaceChildren();
-  if (track.demo) {
-    const player = document.createElement("iframe");
-    player.src =
-      "https://bandcamp.com/EmbeddedPlayer/track=1361887565/size=small/bgcol=ffffff/linkcol=10493b/transparent=true/";
-    player.title = "Thunderberg by Austral on Bandcamp";
-    $("bandcamp").append(player);
-  }
-  $("notice").textContent = track.demo
-    ? "The Bandcamp player runs independently. " +
-      (track.file
-        ? "Play follows your local recording."
-        : "Hear rhythm plays the annotated click track. Choose your own Thunderberg MP3 for synchronised playback.")
-    : track.ref
-      ? "Catalogue match · " +
-        track.ref.title +
-        " · Audio prediction: " +
-        track.guess
-      : "Estimated at two pulses per bar. A question mark indicates an uncertain rhythm.";
+  $("notice").textContent = track.ref
+    ? "Catalogue match · " +
+      track.ref.title +
+      (track.ref.type ? " · Listed rhythm: " + track.ref.type : "") +
+      (track.ref.total && track.count !== track.ref.total
+        ? " · Estimate is " +
+          Math.abs(track.count - track.ref.total) +
+          " bars " +
+          (track.count > track.ref.total ? "longer" : "shorter") +
+          " than the reference."
+        : "")
+    : track.parts.length
+      ? "Estimated section boundaries and metres. Select the waveform to check them by ear."
+      : "A question mark indicates an uncertain rhythm.";
   tracks.forEach((t) => t.row.classList.toggle("active", t === track));
-  seek(track.demo ? 5.09 : 0);
+  seek(0);
 }
-$("demo").onclick = () => {
-  show(demo);
-  $("card").scrollIntoView({ block: "center" });
+let request = 0;
+async function showDemo() {
+  const id = ++request;
+  $("status").textContent = "Analysing Thunderberg in your browser…";
+  try {
+    const response = await fetch("thunderberg.mp3");
+    if (!response.ok) throw Error("Audio unavailable");
+    const track = await analyse(
+      new File([await response.blob()], "Thunderberg", { type: "audio/mpeg" }),
+    );
+    if (id !== request) return;
+    show({ ...track, demo: true });
+    $("status").textContent =
+      "Music stays in your browser. No uploads to a server.";
+  } catch (error) {
+    if (id === request)
+      $("status").textContent = "Demo unavailable. " + error.message;
+  }
+}
+$("demo").onclick = async () => {
+  if (!busy) {
+    await showDemo();
+    $("card").scrollIntoView({ block: "center" });
+  }
 };
 async function load(name) {
   const response = await fetch(name + ".json");
   if (!response.ok) throw Error("Could not load " + name);
   return response.json();
 }
-const models = Promise.all([load("catalog"), load("forest")]);
+const models = Promise.all([load("catalog"), load("model")]);
 async function analyse(file) {
   const decoder = new OfflineAudioContext(1, 1, 8000);
   const buffer = await decoder.decodeAudioData(await file.arrayBuffer());
@@ -370,23 +268,32 @@ async function analyse(file) {
     for (let i = 0; i < signal.length; i++)
       mono[i] += signal[i] / buffer.numberOfChannels;
   }
+  const worker = new Worker("./worker.mjs", { type: "module" });
   const result = await new Promise((resolve, reject) => {
     worker.onmessage = (e) =>
       e.data.error ? reject(Error(e.data.error)) : resolve(e.data);
     worker.onerror = () => reject(Error("Analysis worker failed"));
     worker.postMessage(mono, [mono.buffer]);
-  });
-  const [catalog, forest] = await models;
+  }).finally(() => worker.terminate());
+  const [catalog, model] = await models;
   const ref = identify(result, catalog);
-  if (ref?.demo) return { ...demo, file, name: file.name };
-  const { guess, weak } = classify(result, forest);
-  const namedType = ref?.title
-    .match(/\b(Reel|Jig|Slide|Polka|Hornpipe|Waltz|Mazurka|Schottische)s?\b/g)
-    ?.at(-1)
-    .replace(/s$/, "");
-  const type = ref?.type || namedType || guess + (weak ? " ?" : "");
-  const count = estimate(result);
-  const bpm = +(6000 / result.period).toFixed(1);
+  const prediction = classify(result, model);
+  const parts = result.parts;
+  const meters = new Set(parts.map((p) => p.meter));
+  const guess = parts.length
+    ? meters.size > 1
+      ? "Mixed metre"
+      : parts[0].meter
+    : prediction.guess;
+  const type = guess + (!parts.length && prediction.weak ? " ?" : "");
+  const count = parts.length
+    ? parts.reduce((sum, p) => sum + p.count, 0)
+    : estimate(result);
+  const bpm = parts.length
+    ? parts.length > 1
+      ? "Varies"
+      : parts[0].tempo
+    : +(6000 / result.period).toFixed(1);
   const reference = ref?.total
     ? ref.total + " total"
     : ref?.round
@@ -401,19 +308,29 @@ async function analyse(file) {
     Hornpipe: "4/4",
     Slide: "12/8",
   }[type.replace(" ?", "")];
-  const sections = [
-    [
-      "",
-      result.start,
-      result.end,
-      count,
-      meter,
-      bpm + " BPM",
-      "Eight-bar phrase grid",
-    ],
-  ];
+  const sections = parts.length
+    ? parts.map((p, i) => [
+        String.fromCharCode(65 + (i % 26)),
+        p.start,
+        p.end,
+        p.count,
+        p.meter,
+        p.tempo,
+        p.count + " estimated bars",
+      ])
+    : [
+        [
+          "",
+          result.start,
+          result.end,
+          count,
+          meter,
+          bpm + " BPM",
+          "Eight-bar phrase grid",
+        ],
+      ];
   const bars = grid(sections);
-  if (result.boundaries) {
+  if (!parts.length && result.boundaries) {
     bars.forEach((bar, i) => {
       bar.start = result.boundaries[i];
       bar.end = result.boundaries[i + 1];
@@ -467,6 +384,8 @@ $("csv").onclick = () =>
       "Audio prediction",
       "Source",
       "Error",
+      "Listed rhythm",
+      "Estimated minus full reference (bars)",
     ],
     ...tracks.map((t) => [
       t.name,
@@ -477,6 +396,8 @@ $("csv").onclick = () =>
       t.guess,
       t.ref?.title,
       t.error,
+      t.ref?.type,
+      t.ref?.total ? t.count - t.ref.total : "",
     ]),
   ]);
 const supported = (name) =>
@@ -514,7 +435,9 @@ async function* entries(file) {
 let busy = false;
 async function run(files) {
   if (busy || !files.length) return;
+  request++;
   busy = true;
+  $("demo").disabled = true;
   $("files").disabled = true;
   tracks.length = 0;
   $("list").replaceChildren();
@@ -546,6 +469,7 @@ async function run(files) {
     $("batch").hidden = !tracks.length;
   } finally {
     busy = false;
+    $("demo").disabled = false;
     $("files").disabled = false;
     $("files").value = "";
   }
@@ -561,5 +485,4 @@ window.ondrop = (e) => {
   $("drop").classList.remove("drag");
   run([...e.dataTransfer.files]);
 };
-demo.waveform = await load("wave");
-if (!busy && !tracks.length) show(demo);
+showDemo();

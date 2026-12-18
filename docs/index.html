@@ -109,28 +109,30 @@
             >Buy some tracks from Austral on Bandcamp ↗</a
           >
         </div>
-        <div id="bandcamp"></div>
       </section>
       <p id="notice"></p>
       <details id="method">
         <summary>How it works</summary>
         <p>
           Audio is decoded locally at 8 kHz. Céilí measures changes in four
-          frequency bands, finds a repeating pulse by autocorrelation and
-          compares its subdivisions with examples of reels, jigs, polkas, slides
-          and hornpipes. A question mark flags a weak vote. Other rhythms and
-          sets with tempo changes can fool the classifier.
+          frequency bands and across the spectrum, finds a repeating pulse by
+          autocorrelation and compares its subdivisions with examples of reels,
+          jigs, polkas, slides and hornpipes. A question mark flags an uncertain
+          prediction. Other rhythms and sets with tempo changes can fool the
+          classifier.
         </p>
         <p>
           For dance tunes the grid assumes two main pulses per bar. Counts use
           the audible span, rounded to eight-bar groups for tracks of 32 bars or
-          more. Bar lines and phrase boundaries are estimates. The Thunderberg
-          demo uses a separately annotated map for its changing metres.
+          more. Bar lines and phrase boundaries are estimates. The demo and
+          uploads use the same analysis. Overlapping windows look for changes in
+          metre and tempo.
         </p>
         <p>
           For recognised recordings from Matt Cunningham’s
           <i>Dance Music of Ireland</i>, a local audio fingerprint retrieves the
-          indexed tune type and any documented counts. Full totals from
+          listed rhythm and any documented counts for comparison only. Full
+          totals from
           <a href="https://setdanceteacher.ie/">Set Dance Teacher</a> include
           the lead-in and repeats.
           <a href="https://danceminder.com/">DanceMinder</a> counts cover one
