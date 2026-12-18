@@ -1,4 +1,4 @@
-import { spectralFlux } from "./rhythm.mjs";
+import { spectrum, notePulse } from "./rhythm.mjs";
 // Mono 8 kHz input. Measure energy changes in four octave-like bands every 10 ms.
 const fps = 100;
 function envelope(samples) {
@@ -87,7 +87,7 @@ export function measure(samples) {
   const start = level.findIndex((x) => x > peak * 0.09);
   const end = level.findLastIndex((x) => x > peak * 0.09);
   const { period, features } = periodicity(onset);
-  const flux = spectralFlux(samples);
+  const { flux, melody } = spectrum(samples);
   const spectral = periodicity(flux);
   features.push(subdivision(spectral.features));
   const waveform = Array.from({ length: 600 }, (_, i) => {
@@ -107,7 +107,27 @@ export function measure(samples) {
     waveform,
     print: fingerprint(level),
   };
-  result.parts = detectChanges(flux, level, start, end);
+  result.practice = notePulse(melody, spectral);
+  if (result.practice)
+    result.period = spectral.period * result.practice.multiple;
+  result.parts = result.practice ? [] : detectChanges(flux, level, start, end);
+  result.windows = [];
+  if (!result.practice && !result.parts.length) {
+    for (let i = 0; i + 1200 <= onset.length; i += 1600) {
+      const local = periodicity(onset.subarray(i, i + 1600));
+      const attacks = periodicity(flux.subarray(i, i + 1600));
+      result.windows.push([...local.features, subdivision(attacks.features)]);
+    }
+  } else {
+    for (const part of result.parts) {
+      if (part.meter === "7/8") continue;
+      const lo = Math.round(part.start * fps),
+        hi = Math.round(part.end * fps);
+      const local = periodicity(onset.subarray(lo, hi));
+      const attacks = periodicity(flux.subarray(lo, hi));
+      part.features = [...local.features, subdivision(attacks.features)];
+    }
+  }
   result.boundaries = align(result, onset);
   return result;
 }
@@ -142,18 +162,35 @@ function subdivision(features) {
   return (triple - even) / (0.05 + Math.abs(strength(12)));
 }
 
-export function classify(result, model) {
-  const scores = model.weights.map((weights, i) =>
-    weights.reduce(
-      (total, w, j) => total + w * result.features[j],
-      model.bias[i],
-    ),
-  );
-  const top = Math.max(...scores);
-  const share = 1 / scores.reduce((sum, s) => sum + Math.exp(s - top), 0);
+function median(values) {
+  const sorted = values.sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return (sorted[mid] + sorted[sorted.length - 1 - mid]) / 2;
+}
+
+export function classify(result, model, candidates = model.labels) {
+  if (result.practice) return result.practice;
+  const { features, windows = [] } = result;
+  const changing =
+    windows.length >= 3 &&
+    windows.some((w) => Math.abs(w[0] / features[0] - 1) > 0.05);
+  const scores = model.weights.map((weights, i) => {
+    const score = (x) =>
+      weights.reduce((total, w, j) => total + w * x[j], model.bias[i]);
+    if (!candidates.includes(model.labels[i])) return -Infinity;
+    // A local majority is more robust to pulse ambiguity in a single passage.
+    return changing ? median(windows.map(score)) : score(features);
+  });
+  const ranking = model.labels
+    .map((name, i) => ({ name, score: scores[i] }))
+    .sort((a, b) => b.score - a.score);
+  const [best, next] = ranking;
+  const share =
+    1 / scores.reduce((sum, s) => sum + Math.exp(s - best.score), 0);
   return {
-    guess: model.labels[scores.indexOf(top)],
-    weak: share < 0.65 || result.features[1] < 0.15,
+    guess: best.name,
+    alternative: next.name,
+    weak: share < 0.65 || features[1] < 0.15,
   };
 }
 
@@ -220,10 +257,24 @@ function detectChanges(flux, level, start, end) {
   runs = runs.filter((r) => r.windows.length >= 3);
   if (!runs.length || (!mixed && new Set(runs.map((r) => r.meter)).size < 2))
     return [];
+  if (!mixed) {
+    // Short-lived pulse aliases can split an otherwise continuous tune.
+    const merged = [];
+    for (const run of runs) {
+      const previous = merged.at(-1);
+      if (
+        previous?.meter === run.meter &&
+        Math.abs(previous.period / run.period - 1) < 0.12
+      )
+        previous.windows.push(...run.windows);
+      else merged.push(run);
+    }
+    runs = merged;
+  }
   // A switch between competing pulse multiples can masquerade as a
   // change of metre. Require compatible pulse speeds for dance sets.
   if (!mixed) {
-    const tempos = runs.map((r) => r.period);
+    const tempos = runs.map((r) => median(r.windows.map((w) => w.period)));
     if (Math.max(...tempos) > Math.min(...tempos) * 1.2) return [];
   }
   const parts = [];

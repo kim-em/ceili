@@ -14,13 +14,23 @@ const time = (t) =>
 const rate = () => parseFloat($("speed").value);
 function grid(sections) {
   const bars = [];
-  for (const [name, start, end, count, meter, tempo, note] of sections) {
+  for (const [
+    name,
+    start,
+    end,
+    count,
+    meter,
+    tempo,
+    note,
+    rhythm,
+  ] of sections) {
     for (let i = 0; i < count; i++)
       bars.push({
         name,
         meter,
         tempo,
         note,
+        rhythm,
         start: start + ((end - start) * i) / count,
         end: start + ((end - start) * (i + 1)) / count,
         phrase: Math.floor(i / 8) + 1,
@@ -86,7 +96,7 @@ function update() {
         ? "Ending"
         : "Transition";
   $("notes").textContent = active
-    ? [bar.meter, bar.tempo, bar.note].filter(Boolean).join(" · ")
+    ? [bar.rhythm, bar.meter, bar.tempo, bar.note].filter(Boolean).join(" · ")
     : "Outside the estimated grid";
   draw();
 }
@@ -148,7 +158,7 @@ $("seek").oninput = (e) => move(+e.target.value);
 window.onresize = draw;
 $("barsCSV").onclick = () =>
   save(current.name + "-bars.csv", [
-    ["Section", "Bar", "Phrase", "Start (s)", "End (s)", "Meter"],
+    ["Section", "Bar", "Phrase", "Start (s)", "End (s)", "Meter", "Rhythm"],
     ...current.bars.map((b) => [
       b.name,
       b.index,
@@ -156,6 +166,7 @@ $("barsCSV").onclick = () =>
       b.start.toFixed(3),
       b.end.toFixed(3),
       b.meter,
+      b.rhythm,
     ]),
   ]);
 
@@ -204,7 +215,7 @@ function show(track) {
     s.textContent = name || count + " bars";
     const firstBar = track.bars.find((bar) => bar.name === name);
     if (name && firstBar && (finish - start) / track.duration > 0.14)
-      s.textContent = name + " · " + firstBar.meter;
+      s.textContent = name + " · " + (firstBar.rhythm || firstBar.meter);
     $("sections").append(s);
     end = finish;
   }
@@ -224,7 +235,14 @@ function show(track) {
         : "")
     : track.parts.length
       ? "Estimated section boundaries and metres. Select the waveform to check them by ear."
-      : "A question mark indicates an uncertain rhythm.";
+      : "";
+  if (track.alternative)
+    $("notice").textContent = (
+      "This could also be a " +
+      track.alternative.toLowerCase() +
+      ". " +
+      $("notice").textContent
+    ).trim();
   tracks.forEach((t) => t.row.classList.toggle("active", t === track));
   seek(0);
 }
@@ -307,26 +325,42 @@ async function analyse(file) {
     Polka: "2/4",
     Hornpipe: "4/4",
     Slide: "12/8",
-  }[type.replace(" ?", "")];
+  };
+  const danceSet = meters.has("6/8") && !meters.has("7/8");
   const sections = parts.length
-    ? parts.map((p, i) => [
-        String.fromCharCode(65 + (i % 26)),
-        p.start,
-        p.end,
-        p.count,
-        p.meter,
-        p.tempo,
-        p.count + " estimated bars",
-      ])
+    ? parts.map((p, i) => {
+        const rhythm = danceSet
+          ? classify(
+              p,
+              model,
+              p.meter === "6/8"
+                ? ["Jig", "Slide"]
+                : ["Reel", "Polka", "Hornpipe"],
+            )
+          : null;
+        return [
+          String.fromCharCode(65 + (i % 26)),
+          p.start,
+          p.end,
+          p.count,
+          meter[rhythm?.guess] || p.meter,
+          p.tempo,
+          p.count +
+            " estimated bars" +
+            (rhythm?.weak ? " · Possibly " + rhythm.alternative : ""),
+          rhythm ? rhythm.guess + (rhythm.weak ? " ?" : "") : "",
+        ];
+      })
     : [
         [
           "",
           result.start,
           result.end,
           count,
-          meter,
+          meter[guess],
           bpm + " BPM",
           "Eight-bar phrase grid",
+          type,
         ],
       ];
   const bars = grid(sections);
@@ -341,6 +375,7 @@ async function analyse(file) {
     file,
     name: file.name,
     guess,
+    alternative: !parts.length && prediction.weak ? prediction.alternative : "",
     type,
     bpm,
     count,
@@ -386,6 +421,8 @@ $("csv").onclick = () =>
       "Error",
       "Listed rhythm",
       "Estimated minus full reference (bars)",
+      "Alternative rhythm",
+      "Section rhythms",
     ],
     ...tracks.map((t) => [
       t.name,
@@ -398,6 +435,8 @@ $("csv").onclick = () =>
       t.error,
       t.ref?.type,
       t.ref?.total ? t.count - t.ref.total : "",
+      t.alternative,
+      t.parts?.length ? t.sections.map((s) => s[7] || s[4]).join(" → ") : "",
     ]),
   ]);
 const supported = (name) =>

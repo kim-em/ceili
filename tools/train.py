@@ -11,7 +11,7 @@ import sys
 
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import classification_report
-from sklearn.model_selection import GroupKFold, cross_val_predict
+from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
@@ -25,6 +25,29 @@ def emphasize(features):
     # alongside 48 correlated samples of the autocorrelation curve.
     features[:, [0, -1]] *= 3
     return features
+
+
+def export_model(pipeline):
+    scale, _, model = pipeline
+    weights = emphasize(model.coef_ / scale.scale_)
+    return dict(labels=list(model.classes_), weights=weights.tolist(),
+                bias=(model.intercept_ - weights @ scale.mean_).tolist())
+
+
+def validate(pipeline, records, labels, volumes):
+    # Hold out entire volumes, then run the browser's decision rules.
+    folds, indices = [], []
+    for train, test in GroupKFold(7).split(records, labels, groups=volumes):
+        pipeline.fit([records[i]["features"] for i in train], [labels[i] for i in train])
+        folds.append(json.dumps(dict(model=export_model(pipeline),
+                                     records=[records[i] for i in test])))
+        indices.extend(test)
+    result = subprocess.run(
+        ["node", "tools/features.mjs", "--predict"], input="\n".join(folds),
+        text=True, stdout=subprocess.PIPE, check=True,
+    )
+    guesses = [p for line in result.stdout.splitlines() for p in json.loads(line)]
+    print(classification_report([labels[i] for i in indices], guesses, digits=4))
 
 
 def train(directory):
@@ -46,19 +69,13 @@ def train(directory):
         ["node", "tools/features.mjs"], input="\n".join(paths), text=True,
         stdout=subprocess.PIPE, check=True,
     )
-    features = [json.loads(line) for line in result.stdout.splitlines()]
+    records = [json.loads(line) for line in result.stdout.splitlines()]
     pipeline = make_pipeline(
         StandardScaler(), FunctionTransformer(emphasize),
         LogisticRegression(alpha=50, class_weight="balanced", max_iter=1000),
     )
-    predictions = cross_val_predict(
-        pipeline, features, labels, groups=volumes, cv=GroupKFold(7)
-    )
-    print(classification_report(labels, predictions, digits=4))
-    scale, _, model = pipeline.fit(features, labels)
-    weights = emphasize(model.coef_ / scale.scale_)
-    output = dict(labels=list(model.classes_), weights=weights.tolist(),
-                  bias=(model.intercept_ - weights @ scale.mean_).tolist())
+    validate(pipeline, records, labels, volumes)
+    output = export_model(pipeline.fit([r["features"] for r in records], labels))
     Path("docs/model.json").write_text(json.dumps(output, separators=(",", ":")))
 
 
