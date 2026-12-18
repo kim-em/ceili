@@ -54,7 +54,7 @@
                 <th>BPM</th>
                 <th>Est. bars</th>
                 <th>Reference bars</th>
-                <th id="mertHeading" hidden>MERT · 0:12–0:17</th>
+                <th id="mertHeading" hidden>MERT + rhythm</th>
               </tr>
             </thead>
             <tbody id="list"></tbody>
@@ -117,9 +117,10 @@
           <strong>Second opinion · MERT</strong>
           <p id="opinion"></p>
           <p>
-            Experimental rhythm estimate for 0:12–0:17 only. Mixed sets can
-            change rhythm. The first use downloads about 87 MB, cached when
-            possible. Audio stays on this device.
+            Combines a short MERT sample (0:12–0:17) with the rhythm of the
+            whole track. Slow practice tunes and mixed sets can confuse it. The
+            first use downloads about 87 MB, cached when possible. Audio stays
+            on this device.
           </p>
         </div>
         <div class="controls">
@@ -168,9 +169,16 @@
           trained a classifier on recordings by Matt Cunningham,
           <a href="https://github.com/pierrebeauguitte/tuneset"
             >Comhaltas via Tuneset</a
+          >,
+          <a href="https://connieoconnell.ucc.ie/the-tunes/"
+            >Connie O’Connell</a
           >
-          and
-          <a href="https://connieoconnell.ucc.ie/the-tunes/">Connie O’Connell</a
+          and musicians in
+          <a href="https://rushymountain.com/tunes/"
+            >The Music of Sliabh Luachra</a
+          >. Training also used synthetic examples based on
+          <a href="https://www.norbeck.nu/abc/"
+            >Henrik Norbeck’s ABC transcriptions</a
           >. It always picks one of the five rhythms, even for other styles. Its
           guess is separate from tempo and bar counting. Runs with
           <a href="mert/ORT-LICENSE.txt">ONNX Runtime Web</a>.

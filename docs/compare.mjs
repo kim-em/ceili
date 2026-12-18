@@ -1,4 +1,4 @@
-// Match the training excerpt at 24 kHz. Only the excerpt goes to the worker.
+// Match the training excerpt at 24 kHz. Send this excerpt and the measured rhythm to the worker.
 async function excerpt(file) {
   const ctx = new OfflineAudioContext(1, 1, 24000);
   const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
@@ -25,7 +25,7 @@ export function cancel() {
   pending = undefined;
 }
 
-export async function predict(file, signal) {
+export async function predict(file, signal, rhythm) {
   const samples = await excerpt(file);
   if (signal.aborted || !samples) return null;
   worker ??= new Worker(new URL("./mert/worker.mjs", import.meta.url), {
@@ -44,6 +44,6 @@ export async function predict(file, signal) {
       pending = undefined;
       resolve(data.type);
     };
-    worker.postMessage(samples, [samples.buffer]);
+    worker.postMessage({ samples, rhythm }, [samples.buffer]);
   });
 }

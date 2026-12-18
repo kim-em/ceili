@@ -26,7 +26,7 @@ async function load() {
   const [weights, wasm, head] = await Promise.all([
     binary("mert5.onnx", "b3a94f69"),
     binary("ort-wasm-simd-threaded.wasm", "4b884c20"),
-    fetch("./head.json").then((r) => r.json()),
+    fetch("./fusion.json").then((r) => r.json()),
   ]);
   ort.env.wasm.wasmBinary = wasm;
   const session = await ort.InferenceSession.create(weights, {
@@ -35,7 +35,8 @@ async function load() {
   return { session, head };
 }
 
-self.onmessage = async ({ data: samples }) => {
+self.onmessage = async ({ data }) => {
+  const { samples, rhythm } = data;
   try {
     model ??= await load();
     const { session, head } = model;
@@ -43,7 +44,12 @@ self.onmessage = async ({ data: samples }) => {
       pcm: new ort.Tensor("float32", samples, [1, samples.length]),
     });
     // Mean-pooled hidden states, with block five last.
-    const features = embedding.data.slice(-768);
+    const features = [...embedding.data.slice(-768), ...rhythm];
+    if (
+      rhythm.length !== 51 ||
+      head.weights.some((row) => row.length !== features.length)
+    )
+      throw Error("Incompatible MERT feature dimensions");
     const scores = head.weights.map((w, j) =>
       w.reduce((sum, v, i) => sum + v * features[i], head.bias[j]),
     );

@@ -428,7 +428,7 @@ $("csv").onclick = () =>
       "Estimated minus full reference (bars)",
       "Alternative rhythm",
       "Section rhythms",
-      "MERT (0:12–0:17)",
+      "MERT + rhythm",
     ],
     ...tracks.map((t) => [
       t.name,
@@ -540,7 +540,7 @@ let comparison, engine;
 function renderOpinion() {
   $("compare").hidden = busy;
   $("opinion").textContent = current.mert
-    ? "MERT suggests " + current.mert.toLowerCase() + " for this excerpt."
+    ? "MERT suggests " + current.mert.toLowerCase() + "."
     : current.duration < 17
       ? "Choose a track at least 17 seconds long."
       : "";
@@ -579,7 +579,7 @@ async function compare(list) {
         queue.length +
         " · " +
         track.name;
-      const result = await engine.predict(track.file, signal);
+      const result = await engine.predict(track.file, signal, track.features);
       if (signal.aborted) return;
       if (!result) {
         skipped++;
