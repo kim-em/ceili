@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Céilí · Irish tune analyser</title>
+    <link rel="icon" href="logo.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="fflate.js" defer></script>
+    <script type="module" src="app.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a href="./" class="brand"
+          ><img src="logo.png" width="46" height="46" alt="" />Céilí</a
+        >
+        <div>
+          <button id="demo">Thunderberg demo</button
+          ><a href="#method">How it works</a>
+        </div>
+      </nav>
+    </header>
+    <main>
+      <section id="intro">
+        <div>
+          <h1>Irish tune analyser</h1>
+          <p>Find the tempo, count bars and identify the dance rhythm.</p>
+        </div>
+        <label id="drop"
+          ><input
+            type="file"
+            multiple
+            accept=".mp3,.zip,.m4a,.webm,.wav,.ogg,.flac"
+            id="files"
+          /><strong>↑ &nbsp; Choose files</strong
+          ><span>or drop MP3s or a ZIP here</span></label
+        >
+      </section>
+      <div id="status" role="status">
+        Music stays in your browser. No uploads to a server.
+      </div>
+      <section id="batch" hidden>
+        <div class="row">
+          <h2>Track list</h2>
+          <button id="csv">Download CSV ↓</button>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Recording</th>
+                <th>Rhythm</th>
+                <th>BPM</th>
+                <th>Est. bars</th>
+                <th>Reference bars</th>
+              </tr>
+            </thead>
+            <tbody id="list"></tbody>
+          </table>
+        </div>
+      </section>
+      <article id="card" hidden>
+        <div class="row">
+          <div>
+            <small id="artist"></small>
+            <h2 id="title"></h2>
+          </div>
+          <button id="barsCSV">Bar timings ↓</button>
+        </div>
+        <div id="stats"></div>
+        <div id="timeline">
+          <canvas id="wave" height="130"></canvas>
+          <div id="sections"></div>
+          <input
+            id="seek"
+            type="range"
+            min="0"
+            max="100"
+            step=".01"
+            value="0"
+            aria-label="Seek within analysis"
+          />
+        </div>
+        <div class="row times">
+          <span id="time"></span><span id="duration"></span>
+        </div>
+        <div class="controls">
+          <button id="play">▶ Play</button
+          ><button id="prev" aria-label="Previous bar">‹</button
+          ><button id="next" aria-label="Next bar">›</button
+          ><button id="loop" aria-pressed="false">Loop phrase</button
+          ><select id="speed" aria-label="Speed">
+            <option>0.75×</option>
+            <option>0.9×</option>
+            <option selected>1×</option>
+            <option>1.1×</option></select
+          ><span id="position"></span>
+        </div>
+        <p id="notes"></p>
+      </article>
+      <section id="support" hidden>
+        <div>
+          <h3>Like this music?</h3>
+          <a
+            href="https://australtradmusic.bandcamp.com/track/thunderberg"
+            target="_blank"
+            rel="noopener"
+            >Buy some tracks from Austral on Bandcamp ↗</a
+          >
+        </div>
+        <div id="bandcamp"></div>
+      </section>
+      <p id="notice"></p>
+      <details id="method">
+        <summary>How it works</summary>
+        <p>
+          Audio is decoded locally at 8 kHz. Céilí measures changes in four
+          frequency bands, finds a repeating pulse by autocorrelation and
+          compares its subdivisions with examples of reels, jigs, polkas, slides
+          and hornpipes. A question mark flags a weak vote. Other rhythms and
+          sets with tempo changes can fool the classifier.
+        </p>
+        <p>
+          For dance tunes the grid assumes two main pulses per bar. Counts use
+          the audible span, rounded to eight-bar groups for tracks of 32 bars or
+          more. Bar lines and phrase boundaries are estimates. The Thunderberg
+          demo uses a separately annotated map for its changing metres.
+        </p>
+        <p>
+          For recognised recordings from Matt Cunningham’s
+          <i>Dance Music of Ireland</i>, a local audio fingerprint retrieves the
+          indexed tune type and any documented counts. Full totals from
+          <a href="https://setdanceteacher.ie/">Set Dance Teacher</a> include
+          the lead-in and repeats.
+          <a href="https://danceminder.com/">DanceMinder</a> counts cover one
+          round, with lead-ins listed separately.
+        </p>
+        <p>ZIP support by <a href="fflate-LICENSE.txt">fflate</a>.</p>
+      </details>
+    </main>
+  </body>
+</html>
