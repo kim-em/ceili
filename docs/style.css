@@ -359,3 +359,36 @@ tr.active {
     flex-shrink: 0;
   }
 }
+#compare {
+  border: 1px solid var(--line);
+  padding: 18px 22px;
+  border-radius: 14px;
+  margin: 16px 0;
+  background: #edf1e6;
+  font-size: 14px;
+}
+#compare p {
+  margin-top: 5px;
+  color: #52695e;
+}
+#compare #opinion {
+  font-weight: 650;
+  color: var(--ink);
+}
+#opinion:empty {
+  display: none;
+}
+#compare .controls {
+  margin: 12px 0 0;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+#compare button {
+  background: white;
+  color: var(--ink);
+  border-color: var(--line);
+}
+#compare button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

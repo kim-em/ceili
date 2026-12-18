@@ -172,6 +172,7 @@ $("barsCSV").onclick = () =>
 
 function show(track) {
   current = track;
+  renderOpinion();
   stop();
   unloop();
   if (audio.src) URL.revokeObjectURL(audio.src);
@@ -248,6 +249,7 @@ function show(track) {
 }
 let request = 0;
 async function showDemo() {
+  stopComparison();
   const id = ++request;
   $("status").textContent = "Analysing Thunderberg in your browser…";
   try {
@@ -407,6 +409,9 @@ function add(track) {
     track.reference,
   ])
     row.insertCell().textContent = value || "—";
+  track.mertCell = row.insertCell();
+  track.mertCell.hidden = $("mertHeading").hidden;
+  track.mertCell.textContent = "—";
 }
 $("csv").onclick = () =>
   save("ceili.csv", [
@@ -423,6 +428,7 @@ $("csv").onclick = () =>
       "Estimated minus full reference (bars)",
       "Alternative rhythm",
       "Section rhythms",
+      "MERT (0:12–0:17)",
     ],
     ...tracks.map((t) => [
       t.name,
@@ -437,6 +443,7 @@ $("csv").onclick = () =>
       t.ref?.total ? t.count - t.ref.total : "",
       t.alternative,
       t.parts?.length ? t.sections.map((s) => s[7] || s[4]).join(" → ") : "",
+      t.mert,
     ]),
   ]);
 const supported = (name) =>
@@ -475,6 +482,9 @@ let busy = false;
 async function run(files) {
   if (busy || !files.length) return;
   request++;
+  stopComparison();
+  $("mertHeading").hidden = true;
+  $("compare").hidden = true;
   busy = true;
   $("demo").disabled = true;
   $("files").disabled = true;
@@ -508,6 +518,7 @@ async function run(files) {
     $("batch").hidden = !tracks.length;
   } finally {
     busy = false;
+    if (succeeded) renderOpinion();
     $("demo").disabled = false;
     $("files").disabled = false;
     $("files").value = "";
@@ -524,4 +535,81 @@ window.ondrop = (e) => {
   $("drop").classList.remove("drag");
   run([...e.dataTransfer.files]);
 };
+
+let comparison, engine;
+function renderOpinion() {
+  $("compare").hidden = busy;
+  $("opinion").textContent = current.mert
+    ? "MERT suggests " + current.mert.toLowerCase() + " for this excerpt."
+    : current.duration < 17
+      ? "Choose a track at least 17 seconds long."
+      : "";
+  $("mertOne").disabled =
+    !!comparison || !!current.mert || current.duration < 17;
+  $("mertAll").hidden = tracks.length < 2 || current.demo;
+  $("mertAll").disabled =
+    !!comparison ||
+    !tracks.some((t) => !t.error && !t.mert && t.duration >= 17);
+  $("mertStop").hidden = !comparison;
+}
+function stopComparison() {
+  if (comparison) {
+    comparison.abort();
+    engine?.cancel();
+    comparison = null;
+  }
+  $("mertStatus").textContent = "";
+  if (current) renderOpinion();
+}
+async function compare(list) {
+  const queue = list.filter((t) => !t.error && !t.mert && t.duration >= 17);
+  if (comparison || !queue.length) return;
+  comparison = new AbortController();
+  const { signal } = comparison;
+  renderOpinion();
+  let skipped = 0;
+  try {
+    engine = await import("./compare.mjs");
+    for (const [i, track] of queue.entries()) {
+      if (signal.aborted) return;
+      $("mertStatus").textContent =
+        "Running MERT · " +
+        (i + 1) +
+        " of " +
+        queue.length +
+        " · " +
+        track.name;
+      const result = await engine.predict(track.file, signal);
+      if (signal.aborted) return;
+      if (!result) {
+        skipped++;
+        continue;
+      }
+      track.mert = result;
+      if (track.mertCell) {
+        if ($("mertHeading").hidden) {
+          $("mertHeading").hidden = false;
+          tracks.forEach((t) => (t.mertCell.hidden = false));
+        }
+        track.mertCell.textContent = result;
+      }
+      renderOpinion();
+    }
+    $("mertStatus").textContent = skipped
+      ? skipped + " silent or incomplete excerpts skipped."
+      : "";
+  } catch {
+    if (!signal.aborted)
+      $("mertStatus").textContent =
+        "MERT unavailable. Try again or use the standard estimate.";
+  } finally {
+    if (!signal.aborted) {
+      comparison = null;
+      renderOpinion();
+    }
+  }
+}
+$("mertOne").onclick = () => compare([current]);
+$("mertAll").onclick = () => compare(tracks);
+$("mertStop").onclick = stopComparison;
 showDemo();

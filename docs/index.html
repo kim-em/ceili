@@ -54,6 +54,7 @@
                 <th>BPM</th>
                 <th>Est. bars</th>
                 <th>Reference bars</th>
+                <th id="mertHeading" hidden>MERT · 0:12–0:17</th>
               </tr>
             </thead>
             <tbody id="list"></tbody>
@@ -111,6 +112,23 @@
         </div>
       </section>
       <p id="notice"></p>
+      <section id="compare" hidden>
+        <div>
+          <strong>Second opinion · MERT</strong>
+          <p id="opinion"></p>
+          <p>
+            Experimental rhythm estimate for 0:12–0:17 only. Mixed sets can
+            change rhythm. The first use downloads about 87 MB, cached when
+            possible. Audio stays on this device.
+          </p>
+        </div>
+        <div class="controls">
+          <button id="mertOne">Check this track</button>
+          <button id="mertAll" hidden>Check all tracks</button>
+          <button id="mertStop" hidden>Cancel</button>
+          <span id="mertStatus" role="status"></span>
+        </div>
+      </section>
       <details id="method">
         <summary>How it works</summary>
         <p>
@@ -139,6 +157,23 @@
           the lead-in and repeats.
           <a href="https://danceminder.com/">DanceMinder</a> counts cover one
           round, with lead-ins listed separately.
+        </p>
+        <p>
+          The optional classifier uses a modified
+          <a href="https://huggingface.co/m-a-p/MERT-v1-95M">MERT-v1-95M</a>
+          by Yizhi Li et al. (M-A-P), under
+          <a href="https://creativecommons.org/licenses/by-nc/4.0/"
+            >CC BY-NC 4.0</a
+          >. We kept five transformer blocks, quantised the linear layers and
+          trained a classifier on recordings by Matt Cunningham,
+          <a href="https://github.com/pierrebeauguitte/tuneset"
+            >Comhaltas via Tuneset</a
+          >
+          and
+          <a href="https://connieoconnell.ucc.ie/the-tunes/">Connie O’Connell</a
+          >. It always picks one of the five rhythms, even for other styles. Its
+          guess is separate from tempo and bar counting. Runs with
+          <a href="mert/ORT-LICENSE.txt">ONNX Runtime Web</a>.
         </p>
         <p>ZIP support by <a href="fflate-LICENSE.txt">fflate</a>.</p>
       </details>
